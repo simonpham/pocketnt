@@ -33,15 +33,15 @@ index f709ce8..b6e1a09 100644
          }
          return 0;
 diff --git a/kernel/src/win32k/host.cpp b/kernel/src/win32k/host.cpp
-index 5ccacb9..f7ebe61 100644
+index 5ccacb9..df251cf 100644
 --- a/kernel/src/win32k/host.cpp
 +++ b/kernel/src/win32k/host.cpp
 @@ -121,6 +121,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
  //   q <shape>                   the pointer (IDC_*), 0 for none
  //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
  //   e | m                       a view's window is gone | was minimized
-+//   b <0|1|2> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
-+//                               the size it needs if it has just one, else 0 0
++//   b <0|1|2> <width> <height> <percent>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
++//                               the size it needs, with its dialogs, if it has just one, else 0 0; and how large to show it, 100 for as it is
 +//   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
  // and, for the desktop:
  //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
@@ -50,7 +50,7 @@ index 5ccacb9..f7ebe61 100644
      bool away = false;  // a view that was not drawn, since nobody saw it
      DrawnCaret drawn;
      bool closed = false, minimized = false;
-+    i32 bar = -1, bar_w = 0, bar_h = 0;  // of a view: as last told
++    i32 bar = -1, bar_w = 0, bar_h = 0, enlarge = 100;  // of a view: as last told
 +    u8 next_bar = 0;                     // another one, and since when: programs change their frame in steps
 +    u64 next_since = 0;
      i32 touch_x = -1, touch_y = -1;
@@ -64,7 +64,7 @@ index 5ccacb9..f7ebe61 100644
              if (mine.empty()) continue;
              if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
              if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
-@@ -654,6 +661,27 @@ void look_at(Client& c, std::vector<std::string>& out) {
+@@ -654,6 +661,32 @@ void look_at(Client& c, std::vector<std::string>& out) {
          const bool minimized = (w->style() & WS_MINIMIZE) != 0;
          if (minimized && !c.minimized) out.push_back("m");
          c.minimized = minimized;
@@ -77,22 +77,27 @@ index 5ccacb9..f7ebe61 100644
 +                fit_later(w);
 +            }
 +            i32 fw = 0, fh = 0;
++            const i32 enlarge = minimized ? c.enlarge : enlarged(w);
 +            if (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE))) {
 +                const Rect in = without_bar(w);
 +                fw = in.width(), fh = in.height();
++                // Its dialogs may be larger, and are to be seen whole. One that is enlarged then is so by less.
++                for (Window* k = desktop()->first_child(); k; k = k->next())
++                    if (k->visible() && dialog_of(k) == w)
++                        fw = std::max(fw, k->rect().width()), fh = std::max(fh, k->rect().height());
 +            } else if (minimized) {
 +                fw = c.bar_w, fh = c.bar_h;
 +            }
-+            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h) {
-+                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh;
-+                out.push_back(numbers('b', {c.bar, fw, fh}));
++            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h || enlarge != c.enlarge) {
++                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh, c.enlarge = enlarge;
++                out.push_back(numbers('b', {c.bar, fw, fh, enlarge}));
 +            }
 +            if (const u8 wish = std::exchange(w->wish, u8{0})) out.push_back(numbers('r', {wish}));
 +        }
      }
      Rect k, in;
      if (!caret_position(k, &in)) {
-@@ -743,8 +771,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
+@@ -743,8 +776,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
          } else if (Window* w = window(c->view)) {
              // One that cannot be sized may need more.
              const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
@@ -128,10 +133,10 @@ index c9ce749..4ed9bb3 100644
                  // Dragging a maximized window takes it off the maximized size, under the pointer.
                  if (!moved && dy < 8 && std::abs(dx) < 24 && !done) continue;
 diff --git a/kernel/src/win32k/view.cpp b/kernel/src/win32k/view.cpp
-index 0f244e2..0fd3366 100644
+index 0f244e2..d051ce1 100644
 --- a/kernel/src/win32k/view.cpp
 +++ b/kernel/src/win32k/view.cpp
-@@ -183,6 +183,29 @@ Rect screen_for(Window* w) {
+@@ -183,6 +183,53 @@ Rect screen_for(Window* w) {
      return Rect{0, 0, screen_w(), screen_h()};
  }
  
@@ -153,6 +158,30 @@ index 0f244e2..0fd3366 100644
 +    return r;
 +}
 +
++Window* dialog_of(Window* w) {
++    if (!w->top_level() || w->view_w || w->server_proc || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & 0x40000 /*WS_EX_APPWINDOW*/)) return nullptr;
++    Window* r = root_owner(w);
++    return r && r != w && r->view_w ? r : nullptr;
++}
++
++// Windows puts message boxes in the middle of the screen, of which a view may show another part.
++bool fit_view(Window* w, Rect& r, bool anyway) {
++    const Window* v = dialog_of(w);
++    if (!v || (!anyway && r.left >= 0 && r.top >= 0 && r.right <= v->view_w && r.bottom <= v->view_h)) return false;
++    const i32 x = std::max(0, (v->view_w - r.width()) / 2), y = std::max(0, (v->view_h - r.height()) / 2);
++    if (x == r.left && y == r.top) return false;
++    r = offset(r, x - r.left, y - r.top);
++    return true;
++}
++
++i32 enlarged(Window* w) {
++    constexpr u16 kDialog = 0x8002;  // these are laid out in units of the font
++    constexpr i32 kTiny = 320;
++    if (!w->unaware || w->bar != kBarWindows || w->cls->atom == kDialog) return 100;
++    if ((w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE)) || without_bar(w).width() >= dp(kTiny)) return 100;
++    return static_cast<i32>(system_dpi() * 100 / 96);
++}
++
 +void ask_display(Window* w, u8 wish) {
 +    w->wish = wish;
 +    display().ev.notify_all();
@@ -161,7 +190,7 @@ index 0f244e2..0fd3366 100644
  // Puts a window where it belongs after its view or the screen has another size. On its own thread.
  void fit_window(Call& c, Window* w) {
      if (u32 before = w->previous_dpi) {
-@@ -203,7 +226,11 @@ void fit_window(Call& c, Window* w) {
+@@ -203,7 +250,11 @@ void fit_window(Call& c, Window* w) {
          Rect r = w->rect();
          if (sizes) {
              const i32 b = (w->style() & WS_CAPTION) ? frame_width(w) : 0;
@@ -174,7 +203,19 @@ index 0f244e2..0fd3366 100644
          } else {
              r = offset(r, std::max(0, (w->view_w - r.width()) / 2) - r.left, std::max(0, (w->view_h - r.height()) / 2) - r.top);
          }
-@@ -231,7 +258,11 @@ void fit_window(Call& c, Window* w) {
+@@ -216,7 +267,10 @@ void fit_window(Call& c, Window* w) {
+         if (w->dead) return;
+     }
+     if (!w->visible() || (w->style() & WS_MINIMIZE) || of_shell(w)) return;
+-    if (w->style() & WS_MAXIMIZE) {
++    if (const Window* v = dialog_of(w)) {
++        // One of fixed size is in the middle too, so it has moved.
++        if (Rect to = w->rect(); fit_view(w, to, !(v->style() & WS_THICKFRAME))) set_window_pos(c, w, 0, to.left, to.top, 0, 0, 0x15);
++    } else if (w->style() & WS_MAXIMIZE) {
+         MinMaxInfo mm = min_max_info(c, w);
+         if (!w->dead) set_window_pos(c, w, 0, mm.max_pos[0], mm.max_pos[1], mm.max_size[0], mm.max_size[1], 0x14);
+     } else if (Rect to = w->rect(); main_window(w) && fit_screen(w, to)) {
+@@ -231,13 +285,19 @@ void fit_window(Call& c, Window* w) {
  
  void set_view(Window* w, i32 cx, i32 cy) {
      if (w->view_w == cx && w->view_h == cy) return;
@@ -187,11 +228,27 @@ index 0f244e2..0fd3366 100644
      if (w->view_w && !cx) --display().views;
      damage(shadow_bounds(w->rect()));
      w->view_w = cx;
+     w->view_h = cy;
+     if (!cx && display().front == w->hwnd) display().front = 0;
+     fit_later(w);
++    for (Window* k = desktop()->first_child(); k; k = k->next())
++        if (k->visible() && dialog_of(k) == w) fit_later(k);
+ }
+ 
+ void view_gone(Window* w) {
 diff --git a/kernel/src/win32k/window.cpp b/kernel/src/win32k/window.cpp
-index 964a25c..aff3767 100644
+index 964a25c..6fcdcec 100644
 --- a/kernel/src/win32k/window.cpp
 +++ b/kernel/src/win32k/window.cpp
-@@ -434,6 +434,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
+@@ -116,6 +116,7 @@ Window* new_window(WndClass* k, u32 tid) {
+     w->pwnd = heap_alloc(wnd::Size);
+     w->f<u16>(wnd::dpi) = w->f<u16>(wnd::dpi + 2) = static_cast<u16>(system_dpi());
+     w->f<u32>(wnd::dpiContext) = process_dpi_context();
++    w->unaware = tid && thread_dpi_context() != 0;
+     *gp<Window*>(w->pwnd + kBackPointer) = w;
+     w->hwnd = handle_alloc(TYPE_WINDOW, w->pwnd, tid ? tid : kCsrssThread);
+     w->f<u64>(wnd::pSelf) = w->pwnd;
+@@ -434,6 +435,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
      mm.min_track[1] = dp(39);
      mm.max_track[0] = screen_w() + dp(16);
      mm.max_track[1] = screen_h() + dp(16);
@@ -203,7 +260,15 @@ index 964a25c..aff3767 100644
      send_struct(c, w, 0x24 /*WM_GETMINMAXINFO*/, 0, mm);
      return mm;
  }
-@@ -1203,6 +1208,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
+@@ -1146,6 +1152,7 @@ static Rect minimized_place(Window* w) {
+ // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
+ // place, unless it is out of sight on purpose. True if they are others.
+ bool fit_screen(Window* w, Rect& r) {
++    if (dialog_of(w)) return fit_view(w, r);
+     if (!w->top_level() || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
+     const Rect work = work_area();
+     if (!(w->style() & WS_THICKFRAME)) {
+@@ -1203,6 +1210,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
          if (top && cmd != 4 && cmd != 7 && cmd != 8) activate(&c, w);
          return was;
      }
@@ -216,19 +281,20 @@ index 964a25c..aff3767 100644
      if (w->dead) return was;
      u32 flags = 0x4 /*NOZORDER*/ | 0x1 | 0x2;
 diff --git a/kernel/src/win32k/window.hpp b/kernel/src/win32k/window.hpp
-index 2ddb892..51dc29c 100644
+index 2ddb892..7204d3f 100644
 --- a/kernel/src/win32k/window.hpp
 +++ b/kernel/src/win32k/window.hpp
-@@ -107,6 +107,8 @@ struct Window {
+@@ -107,6 +107,9 @@ struct Window {
      // The size of the view that shows this window alone (view.cpp), 0 without one.
      i32 view_w = 0, view_h = 0;
      bool viewed = false, was_free = false;  // it was put there; it was not maximized before
 +    u8 bar = 0;   // of one in a view: who draws its title bar, as the display was told (title_bar)
++    bool unaware = false;  // its program never said that it knows of DPI
 +    u8 wish = 0;  // what its title bar asks of the display's window: kWishMove or kWishMaximize, 0 for nothing
      sstring program;                        // of a top-level window: the path of its process's image
      // The surface.
      u32* surf = nullptr;
-@@ -656,6 +658,12 @@ bool in_front_view(Window* w);      // whether it is where the input goes
+@@ -656,6 +659,18 @@ bool in_front_view(Window* w);      // whether it is where the input goes
  Rect screen_for(Window* w);         // what a maximized window without a caption covers
  void set_view(Window* w, i32 cx, i32 cy);  // 0, 0: back to the desktop
  void view_gone(Window* w);          // the window is being destroyed
@@ -236,11 +302,25 @@ index 2ddb892..51dc29c 100644
 +constexpr u8 kBarNone = 0, kBarWindows = 1, kBarOwn = 2;
 +u8 title_bar(Window* w);
 +Rect without_bar(Window* w);        // the window without the frame and the title bar that Windows draws
++// How much larger the display is to show a window in a view, in percent: 100, or more for one laid out in pixels by a program
++// that knows of no DPI. Most of those scale by the size of the font and stay sharp, so only one that came out tiny is.
++i32 enlarged(Window* w);
 +constexpr u8 kWishMove = 1, kWishMaximize = 2;
++Window* dialog_of(Window* w);       // the window in a view that w is a dialog of, and is shown with; null: none
++// Moves the place of a dialog to the middle of that view if some of it is outside, or anyway, and says so.
++bool fit_view(Window* w, Rect& r, bool anyway = false);
 +void ask_display(Window* w, u8 wish);  // for a window in a view: the display's own window is moved or changes its size
  void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
  void fit_later(Window* w);          // has its thread call
  void fit_window(Call& c, Window* w);
+@@ -665,6 +680,7 @@ void fit_window(Call& c, Window* w);
+ std::vector<u32> gui_processes();
+ 
+ u32 process_dpi_context();  // misc.cpp
++u32 thread_dpi_context();
+ void user32_loaded();
+ 
+ }  // namespace pn::win32k
 diff --git a/shell/programs.cpp b/shell/programs.cpp
 index 04f8dab..57a5588 100644
 --- a/shell/programs.cpp
