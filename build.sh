@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds PocketNT's engine as Otter ships it, from the sources in src/:
+# Builds the engine as Otter ships it, from PocketNT's sources in src/ and the changes in patches/:
 #   jniLibs/arm64-v8a/lib*.so            the Android programs
 #   assets/flutter_assets/windows/*      the Windows programs that go into C:\Windows
 # Needs the Android NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or ZIG=...).
@@ -16,6 +16,7 @@ command -v zig >/dev/null || { echo "Zig is missing; see README.md" >&2; exit 1;
 rm -rf build && mkdir build
 tar -xzf src/pocketnt-738e294c.tar.gz -C build
 tree=$here/build/PocketNT-738e294c
+patch -d "$tree" -p1 --fuzz=0 < patches/otter.patch
 "$tree/scripts/build_kernel.sh"
 "$tree/scripts/build_shell.sh"
 "$tree/scripts/build_driver.sh"

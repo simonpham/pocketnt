@@ -1,14 +1,23 @@
 # PocketNT for Otter
 
-The engine of [PocketNT](https://github.com/everettjf/PocketNT), built unchanged for Android as Otter ships it. Otter runs Windows programs with it, each in an Otter window. This repository holds the exact source the programs were built from, the script that builds them, and the builds. Otter expects it at `third_party/pocketnt`, and builds without Windows programs when it isn't there.
+Otter's engine for Windows programs, each in an Otter window. It's based on [PocketNT](https://github.com/everettjf/PocketNT), with changes. This repository holds the exact source the programs were built from, Otter's changes to it, the script that builds them, and the builds. Otter expects it at `third_party/pocketnt`, and builds without Windows programs when it isn't there.
 
 | | |
 | --- | --- |
 | Source | Commit [`738e2947162691254a822002790089e0cbcdd8dd`](https://github.com/everettjf/PocketNT/commit/738e2947162691254a822002790089e0cbcdd8dd) (2026-12-30), in `src/pocketnt-738e294c.tar.gz`, made with `git archive` |
+| Changes | [`patches/otter.patch`](patches/otter.patch), made in December 2026 |
 | Toolchain | Android NDK 28.2.13676358 for the Android programs, Zig 0.17.0 for the Windows ones |
 | ABI | `arm64-v8a`. Windows' files need memory pages of 4 KB |
 
 `src/SHA256SUMS` lists the source and `built.sha256` the builds. No part of Windows is in here: Otter downloads it from Microsoft when the person asks for it.
+
+## What Otter changes
+
+- **One title bar.** A window that Otter shows leaves out the title bar Windows draws, since the Otter window has one. The engine tells Otter which windows draw their own, so Otter can leave out its bar there, and which windows have just one size.
+- **The program's own title bar.** Dragging it moves the Otter window, and its maximize button maximizes that.
+- **File Explorer** is in the list of programs, with its icon.
+
+`kernel/src/win32k/host.cpp` describes the two lines this adds to what the engine says, `b` and `r`.
 
 ## What is in here
 
@@ -30,7 +39,7 @@ With the NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or `ZI
 ./build.sh
 ```
 
-It checks the source against `src/SHA256SUMS`, builds everything and rewrites `built.sha256`.
+It checks the source against `src/SHA256SUMS`, applies `patches/otter.patch`, builds everything and rewrites `built.sha256`.
 
 ## License
 

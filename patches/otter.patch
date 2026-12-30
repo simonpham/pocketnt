@@ -1,0 +1,249 @@
+diff --git a/kernel/src/win32k/defwnd.cpp b/kernel/src/win32k/defwnd.cpp
+index f709ce8..b6e1a09 100644
+--- a/kernel/src/win32k/defwnd.cpp
++++ b/kernel/src/win32k/defwnd.cpp
+@@ -343,7 +343,10 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
+         case 0xF080: track_scroll_bar(c, w, 0, lo16(lp), hi16(lp)); break;
+         case 0xF090: track_menu_bar(c, w, true, lo16(lp), hi16(lp), low == 3 ? ' ' : 0); break;
+         case 0xF100: track_menu_bar(c, w, false, 0, 0, static_cast<u32>(lp)); break;      // SC_KEYMENU
+-        case 0xF120: show_window(c, w, 9); break;                                         // SC_RESTORE
++        case 0xF120:                                                                      // SC_RESTORE
++            if (w->view_w && (w->style() & (WS_MINIMIZE | WS_MAXIMIZE)) == WS_MAXIMIZE) ask_display(w, kWishMaximize);
++            else show_window(c, w, 9);
++            break;
+         case 0xF130: shell_task_list(); break;                                            // SC_TASKLIST
+         }
+         return 0;
+diff --git a/kernel/src/win32k/host.cpp b/kernel/src/win32k/host.cpp
+index 5ccacb9..f7ebe61 100644
+--- a/kernel/src/win32k/host.cpp
++++ b/kernel/src/win32k/host.cpp
+@@ -121,6 +121,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
+ //   q <shape>                   the pointer (IDC_*), 0 for none
+ //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
+ //   e | m                       a view's window is gone | was minimized
++//   b <0|1|2> <width> <height>  who draws its title bar: nobody, Windows, which the view leaves out, or the program itself; and
++//                               the size it needs if it has just one, else 0 0
++//   r <1|2>                     its own title bar was dragged: move the display's window with the press | maximize it, or undo that
+ // and, for the desktop:
+ //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
+ //   w <hwnd>                    the window in front, 0 for none;  u <hwnd>   the same, but it has a view
+@@ -146,6 +149,9 @@ struct Client {
+     bool away = false;  // a view that was not drawn, since nobody saw it
+     DrawnCaret drawn;
+     bool closed = false, minimized = false;
++    i32 bar = -1, bar_w = 0, bar_h = 0;  // of a view: as last told
++    u8 next_bar = 0;                     // another one, and since when: programs change their frame in steps
++    u64 next_since = 0;
+     i32 touch_x = -1, touch_y = -1;
+     u32 touch = 0, shape = 1;
+     i32 seen_x = -1, seen_y = -1;  // the pointer, as last told: where it is and which buttons are down
+@@ -513,6 +519,7 @@ void compose(const Rect& dirty) {
+                             subtract(left, r);
+                         }
+             Rects mine = intersect_with(left, w->rect());
++            if (g_to.view == w->hwnd && w->bar == kBarWindows) mine = intersect_with(mine, without_bar(w));
+             if (mine.empty()) continue;
+             if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
+             if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
+@@ -654,6 +661,27 @@ void look_at(Client& c, std::vector<std::string>& out) {
+         const bool minimized = (w->style() & WS_MINIMIZE) != 0;
+         if (minimized && !c.minimized) out.push_back("m");
+         c.minimized = minimized;
++        if (w->view_w) {
++            if (const u8 bar = title_bar(w); bar == w->bar || bar != c.next_bar) {
++                c.next_bar = bar;
++                c.next_since = now_ms();
++            } else if (now_ms() - c.next_since >= 100) {
++                w->bar = bar;
++                fit_later(w);
++            }
++            i32 fw = 0, fh = 0;
++            if (w->bar == kBarWindows && !(w->style() & (WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZE))) {
++                const Rect in = without_bar(w);
++                fw = in.width(), fh = in.height();
++            } else if (minimized) {
++                fw = c.bar_w, fh = c.bar_h;
++            }
++            if (w->bar != c.bar || fw != c.bar_w || fh != c.bar_h) {
++                c.bar = w->bar, c.bar_w = fw, c.bar_h = fh;
++                out.push_back(numbers('b', {c.bar, fw, fh}));
++            }
++            if (const u8 wish = std::exchange(w->wish, u8{0})) out.push_back(numbers('r', {wish}));
++        }
+     }
+     Rect k, in;
+     if (!caret_position(k, &in)) {
+@@ -743,8 +771,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
+         } else if (Window* w = window(c->view)) {
+             // One that cannot be sized may need more.
+             const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
+-            i32 vw = std::min(kScreenMost, std::max(c->w, fixed ? w->rect().width() : 0));
+-            i32 vh = std::min(kScreenMost, std::max(c->h, fixed ? w->rect().height() : 0));
++            const Rect needs = w->bar == kBarWindows ? without_bar(w) : w->rect();
++            i32 vw = std::min(kScreenMost, std::max(c->w, fixed ? needs.width() : 0));
++            i32 vh = std::min(kScreenMost, std::max(c->h, fixed ? needs.height() : 0));
+             const i32 room_w = vw, room_h = vh;  // what it needs of the screen
+             // Or it wanted a screen of another size, and draws for that.
+             if (const Queue* q = display().mode_pid ? find_queue(w->tid) : nullptr; q && q->pid == display().mode_pid && c->w > 0)
+diff --git a/kernel/src/win32k/sizing.cpp b/kernel/src/win32k/sizing.cpp
+index c9ce749..4ed9bb3 100644
+--- a/kernel/src/win32k/sizing.cpp
++++ b/kernel/src/win32k/sizing.cpp
+@@ -21,6 +21,7 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
+     // A program may ask for it when the button is up again, after a tap on the title bar that it draws. Windows does nothing
+     // then. Here the window would go along with the pointer, and have the mouse to itself, with no button to end it.
+     if (!keyboard && !(q.keys[1] & 0x80)) return;
++    if (keyboard && w->view_w) return;  // it fills its view
+     i32 sx, sy;
+     if (keyboard) set_cursor_pos((w->rect().left + w->rect().right) / 2, w->rect().top + dp(12));
+     cursor_pos(sx, sy);
+@@ -79,6 +80,10 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
+                 if (done) break;
+                 continue;
+             }
++            if (move && w->view_w) {  // it fills its view: the display moves its own window, with the same press
++                if (!done) ask_display(w, kWishMove);
++                break;
++            }
+             if (maximized && move) {
+                 // Dragging a maximized window takes it off the maximized size, under the pointer.
+                 if (!moved && dy < 8 && std::abs(dx) < 24 && !done) continue;
+diff --git a/kernel/src/win32k/view.cpp b/kernel/src/win32k/view.cpp
+index 0f244e2..0fd3366 100644
+--- a/kernel/src/win32k/view.cpp
++++ b/kernel/src/win32k/view.cpp
+@@ -183,6 +183,29 @@ Rect screen_for(Window* w) {
+     return Rect{0, 0, screen_w(), screen_h()};
+ }
+ 
++u8 title_bar(Window* w) {
++    const u32 s = w->style();
++    if (w->previous_dpi || (s & WS_MINIMIZE)) return w->bar;  // its client area is not what it will be
++    // Without the style, but with an edge and a maximize box: programs that leave Windows no part of their frame.
++    if ((s & WS_CAPTION) != WS_CAPTION) return (s & WS_THICKFRAME) && (s & WS_MAXIMIZEBOX) ? kBarOwn : kBarNone;
++    return w->client().top - w->rect().top < frame_width(w) + dp(23) ? kBarOwn : kBarWindows;
++}
++
++Rect without_bar(Window* w) {
++    Rect r = w->rect();
++    const i32 b = frame_width(w);
++    r.left += b;
++    r.right -= b;
++    r.bottom -= b;
++    r.top += b + dp(23);
++    return r;
++}
++
++void ask_display(Window* w, u8 wish) {
++    w->wish = wish;
++    display().ev.notify_all();
++}
++
+ // Puts a window where it belongs after its view or the screen has another size. On its own thread.
+ void fit_window(Call& c, Window* w) {
+     if (u32 before = w->previous_dpi) {
+@@ -203,7 +226,11 @@ void fit_window(Call& c, Window* w) {
+         Rect r = w->rect();
+         if (sizes) {
+             const i32 b = (w->style() & WS_CAPTION) ? frame_width(w) : 0;
+-            r = Rect{-b, (w->style() & WS_CAPTION) ? -b : 0, w->view_w + b, w->view_h + b};
++            // The display's window has a title bar for it: the one that Windows draws is above the view.
++            r = Rect{-b, (w->style() & WS_CAPTION) ? -b - (w->bar == kBarWindows ? dp(23) : 0) : 0, w->view_w + b, w->view_h + b};
++        } else if (w->bar == kBarWindows) {
++            const Rect in = without_bar(w);
++            r = offset(r, std::max(0, (w->view_w - in.width()) / 2) - in.left, std::max(0, (w->view_h - in.height()) / 2) - in.top);
+         } else {
+             r = offset(r, std::max(0, (w->view_w - r.width()) / 2) - r.left, std::max(0, (w->view_h - r.height()) / 2) - r.top);
+         }
+@@ -231,7 +258,11 @@ void fit_window(Call& c, Window* w) {
+ 
+ void set_view(Window* w, i32 cx, i32 cy) {
+     if (w->view_w == cx && w->view_h == cy) return;
+-    if (!w->view_w && cx) ++display().views;
++    if (!w->view_w && cx) {
++        ++display().views;
++        w->bar = title_bar(w);
++        w->wish = 0;
++    }
+     if (w->view_w && !cx) --display().views;
+     damage(shadow_bounds(w->rect()));
+     w->view_w = cx;
+diff --git a/kernel/src/win32k/window.cpp b/kernel/src/win32k/window.cpp
+index 964a25c..aff3767 100644
+--- a/kernel/src/win32k/window.cpp
++++ b/kernel/src/win32k/window.cpp
+@@ -434,6 +434,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
+     mm.min_track[1] = dp(39);
+     mm.max_track[0] = screen_w() + dp(16);
+     mm.max_track[1] = screen_h() + dp(16);
++    if (w->view_w && w->bar == kBarWindows) {  // its title bar is above the view
++        mm.max_size[1] += dp(23);
++        mm.max_pos[1] -= dp(23);
++        mm.max_track[1] += dp(23);
++    }
+     send_struct(c, w, 0x24 /*WM_GETMINMAXINFO*/, 0, mm);
+     return mm;
+ }
+@@ -1203,6 +1208,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
+         if (top && cmd != 4 && cmd != 7 && cmd != 8) activate(&c, w);
+         return was;
+     }
++    // It fills its view, whose size is the display's to change.
++    if (normal && was && w->view_w && w->viewed && (st & (WS_MINIMIZE | WS_MAXIMIZE)) == WS_MAXIMIZE) {
++        if (cmd != 4) activate(&c, w);
++        return was;
++    }
+     if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);
+     if (w->dead) return was;
+     u32 flags = 0x4 /*NOZORDER*/ | 0x1 | 0x2;
+diff --git a/kernel/src/win32k/window.hpp b/kernel/src/win32k/window.hpp
+index 2ddb892..51dc29c 100644
+--- a/kernel/src/win32k/window.hpp
++++ b/kernel/src/win32k/window.hpp
+@@ -107,6 +107,8 @@ struct Window {
+     // The size of the view that shows this window alone (view.cpp), 0 without one.
+     i32 view_w = 0, view_h = 0;
+     bool viewed = false, was_free = false;  // it was put there; it was not maximized before
++    u8 bar = 0;   // of one in a view: who draws its title bar, as the display was told (title_bar)
++    u8 wish = 0;  // what its title bar asks of the display's window: kWishMove or kWishMaximize, 0 for nothing
+     sstring program;                        // of a top-level window: the path of its process's image
+     // The surface.
+     u32* surf = nullptr;
+@@ -656,6 +658,12 @@ bool in_front_view(Window* w);      // whether it is where the input goes
+ Rect screen_for(Window* w);         // what a maximized window without a caption covers
+ void set_view(Window* w, i32 cx, i32 cy);  // 0, 0: back to the desktop
+ void view_gone(Window* w);          // the window is being destroyed
++// Who draws the title bar: nobody, Windows, or the program itself in its client area.
++constexpr u8 kBarNone = 0, kBarWindows = 1, kBarOwn = 2;
++u8 title_bar(Window* w);
++Rect without_bar(Window* w);        // the window without the frame and the title bar that Windows draws
++constexpr u8 kWishMove = 1, kWishMaximize = 2;
++void ask_display(Window* w, u8 wish);  // for a window in a view: the display's own window is moved or changes its size
+ void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
+ void fit_later(Window* w);          // has its thread call
+ void fit_window(Call& c, Window* w);
+diff --git a/shell/programs.cpp b/shell/programs.cpp
+index 04f8dab..57a5588 100644
+--- a/shell/programs.cpp
++++ b/shell/programs.cpp
+@@ -294,10 +294,17 @@ int list_for_android() {
+     const std::vector<std::wstring> pinned = pins();
+     std::string text = "1\n";  // the format
+     for (const Program &p : *all) {
+-        if (!p.place.empty() || p.target.empty()) continue;
++        std::wstring target = p.target;
++        if (same(PathFindFileNameW(p.path.c_str()), L"File Explorer.lnk")) {  // leads to a place, which Explorer shows
++            target.assign(MAX_PATH, L'\0');
++            target.resize(GetWindowsDirectoryW(target.data(), MAX_PATH));
++            target += L"\\explorer.exe";
++        } else if (!p.place.empty() || target.empty()) {
++            continue;
++        }
+         std::wstring name = p.name;
+         std::replace_if(name.begin(), name.end(), [](wchar_t c) { return c < L' '; }, L' ');
+-        text += utf8(p.path) + "\t" + utf8(p.target) + "\t" + utf8(name) + "\t" + pixels_of(p.icon);
++        text += utf8(p.path) + "\t" + utf8(target) + "\t" + utf8(name) + "\t" + pixels_of(p.icon);
+         const auto pin = std::find_if(pinned.begin(), pinned.end(), [&](const std::wstring &path) { return same(path, p.path); });
+         text += "\t" + std::to_string(pin == pinned.end() ? 0 : pin - pinned.begin() + 1) + "\n";
+     }
