@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Builds PocketNT's engine as Otter ships it, from the sources in src/:
+#   jniLibs/arm64-v8a/lib*.so            the Android programs
+#   assets/flutter_assets/windows/*      the Windows programs that go into C:\Windows
+# Needs the Android NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or ZIG=...).
+set -euo pipefail
+cd "$(dirname "$0")"
+here=$PWD
+sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+export ANDROID_NDK_HOME="${NDK:-$sdk/ndk/28.2.13676358}"
+[[ -d "$ANDROID_NDK_HOME" ]] || { echo "Set NDK to the Android NDK" >&2; exit 1; }
+if [[ -n "${ZIG:-}" ]]; then PATH="$(dirname "$ZIG"):$PATH"; fi
+command -v zig >/dev/null || { echo "Zig is missing; see README.md" >&2; exit 1; }
+
+(cd src && shasum -a 256 -c SHA256SUMS)
+rm -rf build && mkdir build
+tar -xzf src/pocketnt-738e294c.tar.gz -C build
+tree=$here/build/PocketNT-738e294c
+"$tree/scripts/build_kernel.sh"
+"$tree/scripts/build_shell.sh"
+"$tree/scripts/build_driver.sh"
+
+strip="$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)"
+libs=$here/jniLibs/arm64-v8a; windows=$here/assets/flutter_assets/windows
+rm -rf "$here/jniLibs" "$here/assets"; mkdir -p "$libs" "$windows"
+for name in pocketnt pntgpu pntsound pntsetup; do
+  "$strip" --strip-debug -o "$libs/lib$name.so" "$tree/build/android/$name"
+done
+for name in pntshell.exe pnt{d3d,audio,sxs,ui,gl}{,64,32}.dll; do
+  cp "$tree/build/guest/$name" "$windows/"
+done
+find jniLibs assets -type f | LC_ALL=C sort | xargs shasum -a 256 > built.sha256
+rm -rf build
