@@ -1,8 +1,8 @@
 diff --git a/kernel/src/win32k/caret.cpp b/kernel/src/win32k/caret.cpp
-index b12fe65..837f5ea 100644
+index b12fe65..7e9c1c4 100644
 --- a/kernel/src/win32k/caret.cpp
 +++ b/kernel/src/win32k/caret.cpp
-@@ -43,8 +43,13 @@ void changed(const Rect& before) {
+@@ -43,9 +43,13 @@ void changed(const Rect& before) {
  
  }  // namespace
  
@@ -12,15 +12,16 @@ index b12fe65..837f5ea 100644
 +
  bool caret_position(Rect& r, Rect* in) {
      Caret& k = caret();
-+    if (only_a_dot(k) && !k.console) return false;
-     r = place(k);
+-    r = place(k);
++    r = only_a_dot(k) ? Rect{} : place(k);
      if (Window* w = window(k.hwnd); w && in) *in = w->client();
      if (!r.empty() || !k.console) return !r.empty();
+     Window* w = window(k.console);
 diff --git a/kernel/src/win32k/defwnd.cpp b/kernel/src/win32k/defwnd.cpp
-index f709ce8..b6e1a09 100644
+index ffb0823..cfbc70c 100644
 --- a/kernel/src/win32k/defwnd.cpp
 +++ b/kernel/src/win32k/defwnd.cpp
-@@ -343,7 +343,10 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
+@@ -344,7 +344,10 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
          case 0xF080: track_scroll_bar(c, w, 0, lo16(lp), hi16(lp)); break;
          case 0xF090: track_menu_bar(c, w, true, lo16(lp), hi16(lp), low == 3 ? ' ' : 0); break;
          case 0xF100: track_menu_bar(c, w, false, 0, 0, static_cast<u32>(lp)); break;      // SC_KEYMENU
@@ -33,10 +34,10 @@ index f709ce8..b6e1a09 100644
          }
          return 0;
 diff --git a/kernel/src/win32k/host.cpp b/kernel/src/win32k/host.cpp
-index 5ccacb9..df251cf 100644
+index cd01158..276e8aa 100644
 --- a/kernel/src/win32k/host.cpp
 +++ b/kernel/src/win32k/host.cpp
-@@ -121,6 +121,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
+@@ -122,6 +122,9 @@ std::string numbers(char what, std::initializer_list<i32> v) {
  //   q <shape>                   the pointer (IDC_*), 0 for none
  //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
  //   e | m                       a view's window is gone | was minimized
@@ -46,7 +47,7 @@ index 5ccacb9..df251cf 100644
  // and, for the desktop:
  //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone
  //   w <hwnd>                    the window in front, 0 for none;  u <hwnd>   the same, but it has a view
-@@ -146,6 +149,9 @@ struct Client {
+@@ -147,6 +150,9 @@ struct Client {
      bool away = false;  // a view that was not drawn, since nobody saw it
      DrawnCaret drawn;
      bool closed = false, minimized = false;
@@ -56,7 +57,7 @@ index 5ccacb9..df251cf 100644
      i32 touch_x = -1, touch_y = -1;
      u32 touch = 0, shape = 1;
      i32 seen_x = -1, seen_y = -1;  // the pointer, as last told: where it is and which buttons are down
-@@ -513,6 +519,7 @@ void compose(const Rect& dirty) {
+@@ -516,6 +522,7 @@ void compose(const Rect& dirty) {
                              subtract(left, r);
                          }
              Rects mine = intersect_with(left, w->rect());
@@ -64,7 +65,7 @@ index 5ccacb9..df251cf 100644
              if (mine.empty()) continue;
              if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
              if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
-@@ -654,6 +661,32 @@ void look_at(Client& c, std::vector<std::string>& out) {
+@@ -657,6 +664,32 @@ void look_at(Client& c, std::vector<std::string>& out) {
          const bool minimized = (w->style() & WS_MINIMIZE) != 0;
          if (minimized && !c.minimized) out.push_back("m");
          c.minimized = minimized;
@@ -97,7 +98,7 @@ index 5ccacb9..df251cf 100644
      }
      Rect k, in;
      if (!caret_position(k, &in)) {
-@@ -743,8 +776,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
+@@ -746,8 +779,9 @@ void arrange(std::vector<std::shared_ptr<Client>>& all) {
          } else if (Window* w = window(c->view)) {
              // One that cannot be sized may need more.
              const bool fixed = !(w->style() & (WS_THICKFRAME | WS_MINIMIZE));
@@ -110,10 +111,10 @@ index 5ccacb9..df251cf 100644
              // Or it wanted a screen of another size, and draws for that.
              if (const Queue* q = display().mode_pid ? find_queue(w->tid) : nullptr; q && q->pid == display().mode_pid && c->w > 0)
 diff --git a/kernel/src/win32k/sizing.cpp b/kernel/src/win32k/sizing.cpp
-index c9ce749..4ed9bb3 100644
+index 16733fa..3c78154 100644
 --- a/kernel/src/win32k/sizing.cpp
 +++ b/kernel/src/win32k/sizing.cpp
-@@ -21,6 +21,7 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
+@@ -47,6 +47,7 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
      // A program may ask for it when the button is up again, after a tap on the title bar that it draws. Windows does nothing
      // then. Here the window would go along with the pointer, and have the mouse to itself, with no button to end it.
      if (!keyboard && !(q.keys[1] & 0x80)) return;
@@ -121,7 +122,7 @@ index c9ce749..4ed9bb3 100644
      i32 sx, sy;
      if (keyboard) set_cursor_pos((w->rect().left + w->rect().right) / 2, w->rect().top + dp(12));
      cursor_pos(sx, sy);
-@@ -79,6 +80,10 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
+@@ -111,6 +112,10 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
                  if (done) break;
                  continue;
              }
@@ -237,7 +238,7 @@ index 0f244e2..d051ce1 100644
  
  void view_gone(Window* w) {
 diff --git a/kernel/src/win32k/window.cpp b/kernel/src/win32k/window.cpp
-index 964a25c..6fcdcec 100644
+index 2291ec1..45a9300 100644
 --- a/kernel/src/win32k/window.cpp
 +++ b/kernel/src/win32k/window.cpp
 @@ -116,6 +116,7 @@ Window* new_window(WndClass* k, u32 tid) {
@@ -248,7 +249,7 @@ index 964a25c..6fcdcec 100644
      *gp<Window*>(w->pwnd + kBackPointer) = w;
      w->hwnd = handle_alloc(TYPE_WINDOW, w->pwnd, tid ? tid : kCsrssThread);
      w->f<u64>(wnd::pSelf) = w->pwnd;
-@@ -434,6 +435,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
+@@ -436,6 +437,11 @@ MinMaxInfo min_max_info(Call& c, Window* w) {
      mm.min_track[1] = dp(39);
      mm.max_track[0] = screen_w() + dp(16);
      mm.max_track[1] = screen_h() + dp(16);
@@ -260,7 +261,7 @@ index 964a25c..6fcdcec 100644
      send_struct(c, w, 0x24 /*WM_GETMINMAXINFO*/, 0, mm);
      return mm;
  }
-@@ -1146,6 +1152,7 @@ static Rect minimized_place(Window* w) {
+@@ -1162,6 +1168,7 @@ static Rect minimized_place(Window* w) {
  // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
  // place, unless it is out of sight on purpose. True if they are others.
  bool fit_screen(Window* w, Rect& r) {
@@ -268,8 +269,8 @@ index 964a25c..6fcdcec 100644
      if (!w->top_level() || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
      const Rect work = work_area();
      if (!(w->style() & WS_THICKFRAME)) {
-@@ -1203,6 +1210,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
-         if (top && cmd != 4 && cmd != 7 && cmd != 8) activate(&c, w);
+@@ -1220,6 +1227,11 @@ bool show_window(Call& c, Window* w, u32 cmd) {
+         if (top && cmd != 4 && cmd != 5 && cmd != 7 && cmd != 8) activate(&c, w);
          return was;
      }
 +    // It fills its view, whose size is the display's to change.
@@ -281,10 +282,10 @@ index 964a25c..6fcdcec 100644
      if (w->dead) return was;
      u32 flags = 0x4 /*NOZORDER*/ | 0x1 | 0x2;
 diff --git a/kernel/src/win32k/window.hpp b/kernel/src/win32k/window.hpp
-index 2ddb892..7204d3f 100644
+index 17d80e5..c1ed509 100644
 --- a/kernel/src/win32k/window.hpp
 +++ b/kernel/src/win32k/window.hpp
-@@ -107,6 +107,9 @@ struct Window {
+@@ -109,6 +109,9 @@ struct Window {
      // The size of the view that shows this window alone (view.cpp), 0 without one.
      i32 view_w = 0, view_h = 0;
      bool viewed = false, was_free = false;  // it was put there; it was not maximized before
@@ -294,7 +295,7 @@ index 2ddb892..7204d3f 100644
      sstring program;                        // of a top-level window: the path of its process's image
      // The surface.
      u32* surf = nullptr;
-@@ -656,6 +659,18 @@ bool in_front_view(Window* w);      // whether it is where the input goes
+@@ -671,6 +674,18 @@ bool in_front_view(Window* w);      // whether it is where the input goes
  Rect screen_for(Window* w);         // what a maximized window without a caption covers
  void set_view(Window* w, i32 cx, i32 cy);  // 0, 0: back to the desktop
  void view_gone(Window* w);          // the window is being destroyed
@@ -313,7 +314,7 @@ index 2ddb892..7204d3f 100644
  void bring_to_front(u64 view);      // the input is for this view from now on, 0: the desktop
  void fit_later(Window* w);          // has its thread call
  void fit_window(Call& c, Window* w);
-@@ -665,6 +680,7 @@ void fit_window(Call& c, Window* w);
+@@ -680,6 +695,7 @@ void fit_window(Call& c, Window* w);
  std::vector<u32> gui_processes();
  
  u32 process_dpi_context();  // misc.cpp
