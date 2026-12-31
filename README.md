@@ -16,6 +16,7 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 - **One title bar.** A window that Otter shows leaves out the title bar Windows draws, since the Otter window has one. The engine tells Otter which windows draw their own, so Otter can leave out its bar there, and which windows have just one size.
 - **The program's own title bar.** Dragging it moves the Otter window, and its maximize button maximizes that.
 - **File Explorer** is in the list of programs, with its icon.
+- **The keyboard.** Programs made with Flutter keep a hidden text cursor all the time. It no longer counts as a place where text goes, so the on-screen keyboard opens in a text field and not at each tap.
 
 `kernel/src/win32k/host.cpp` describes the two lines this adds to what the engine says, `b` and `r`.
 

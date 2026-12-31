@@ -1,3 +1,21 @@
+diff --git a/kernel/src/win32k/caret.cpp b/kernel/src/win32k/caret.cpp
+index b12fe65..837f5ea 100644
+--- a/kernel/src/win32k/caret.cpp
++++ b/kernel/src/win32k/caret.cpp
+@@ -43,8 +43,13 @@ void changed(const Rect& before) {
+ 
+ }  // namespace
+ 
++// Flutter's programs always have a caret, for input methods that look for one: a hidden dot, wherever text goes or not.
++// The one that shows they draw themselves (drawncaret.cpp).
++static bool only_a_dot(const Caret& k) { return k.hidden > 0 && k.height <= 1; }
++
+ bool caret_position(Rect& r, Rect* in) {
+     Caret& k = caret();
++    if (only_a_dot(k) && !k.console) return false;
+     r = place(k);
+     if (Window* w = window(k.hwnd); w && in) *in = w->client();
+     if (!r.empty() || !k.console) return !r.empty();
 diff --git a/kernel/src/win32k/defwnd.cpp b/kernel/src/win32k/defwnd.cpp
 index f709ce8..b6e1a09 100644
 --- a/kernel/src/win32k/defwnd.cpp
