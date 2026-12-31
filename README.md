@@ -14,6 +14,8 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 ## What Otter changes
 
 - **One title bar.** A window that Otter shows leaves out the title bar Windows draws, since the Otter window has one. The engine tells Otter which windows draw their own, so Otter can leave out its bar there, and which windows have just one size.
+- **Tiny programs.** A program that never said it knows of sharp screens, and lays out its window in pixels, comes out tiny. The engine tells Otter how much larger to show it.
+- **Dialogs in sight.** Windows puts message boxes in the middle of the screen. A dialog that would be outside its program's window goes to the middle of that instead, and a window of fixed size makes room for it.
 - **The program's own title bar.** Dragging it moves the Otter window, and its maximize button maximizes that.
 - **File Explorer** is in the list of programs, with its icon.
 - **The keyboard.** Programs made with Flutter keep a hidden text cursor all the time. It no longer counts as a place where text goes, so the on-screen keyboard opens in a text field and not at each tap.
