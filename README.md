@@ -4,7 +4,7 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 
 | | |
 | --- | --- |
-| Source | Commit [`738e2947162691254a822002790089e0cbcdd8dd`](https://github.com/everettjf/PocketNT/commit/738e2947162691254a822002790089e0cbcdd8dd) (2026-12-30), in `src/pocketnt-738e294c.tar.gz`, made with `git archive` |
+| Source | Commit [`b53e4227f37fec3a6cdd0336453417b43b8c1ce9`](https://github.com/everettjf/PocketNT/commit/b53e4227f37fec3a6cdd0336453417b43b8c1ce9) (2026-12-30), in `src/pocketnt-b53e4227.tar.gz`, made with `git archive` |
 | Changes | [`patches/otter.patch`](patches/otter.patch), made in December 2026 |
 | Toolchain | Android NDK 28.2.13676358 for the Android programs, Zig 0.17.0 for the Windows ones |
 | ABI | `arm64-v8a`. Windows' files need memory pages of 4 KB |

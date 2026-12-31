@@ -14,8 +14,8 @@ command -v zig >/dev/null || { echo "Zig is missing; see README.md" >&2; exit 1;
 
 (cd src && shasum -a 256 -c SHA256SUMS)
 rm -rf build && mkdir build
-tar -xzf src/pocketnt-738e294c.tar.gz -C build
-tree=$here/build/PocketNT-738e294c
+tar -xzf src/pocketnt-b53e4227.tar.gz -C build
+tree=$here/build/PocketNT-b53e4227
 patch -d "$tree" -p1 --fuzz=0 < patches/otter.patch
 "$tree/scripts/build_kernel.sh"
 "$tree/scripts/build_shell.sh"
