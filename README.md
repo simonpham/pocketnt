@@ -1,15 +1,16 @@
 # PocketNT for Otter
 
-Otter's engine for Windows programs, each in an Otter window. It's based on [PocketNT](https://github.com/everettjf/PocketNT), with changes. This repository holds the exact source the programs were built from, Otter's changes to it, the script that builds them, and the builds. Otter expects it at `third_party/pocketnt`, and builds without Windows programs when it isn't there.
+Otter's engine for Windows programs, each in an Otter window. It's based on [PocketNT](https://github.com/everettjf/PocketNT), with changes. This repository holds the exact source the programs were built from, the script that builds them, and the builds. Otter expects it at `third_party/pocketnt`, and builds without Windows programs when it isn't there.
 
 | | |
 | --- | --- |
-| Source | Commit [`b53e4227f37fec3a6cdd0336453417b43b8c1ce9`](https://github.com/everettjf/PocketNT/commit/b53e4227f37fec3a6cdd0336453417b43b8c1ce9) (2026-12-30), in `src/pocketnt-b53e4227.tar.gz`, made with `git archive` |
-| Changes | [`patches/otter.patch`](patches/otter.patch), made in December 2026 |
+| Source | The submodule `source`: branch `otter` of [otter-nt](https://github.com/SoFluffyOS/otter-nt), our fork of PocketNT |
+| Based on | PocketNT [`b53e4227`](https://github.com/everettjf/PocketNT/commit/b53e4227f37fec3a6cdd0336453417b43b8c1ce9) (2026-12-30) |
+| Changes | [Commits of their own](https://github.com/SoFluffyOS/otter-nt/compare/main...otter) on that branch, made in December 2026 |
 | Toolchain | Android NDK 28.2.13676358 for the Android programs, Zig 0.17.0 for the Windows ones |
 | ABI | `arm64-v8a`. Windows' files need memory pages of 4 KB |
 
-`src/SHA256SUMS` lists the source and `built.sha256` the builds. No part of Windows is in here: Otter downloads it from Microsoft when the person asks for it.
+`built.sha256` lists the builds. No part of Windows is in here: Otter downloads it from Microsoft when the person asks for it.
 
 ## What Otter changes
 
@@ -20,7 +21,7 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 - **File Explorer** is in the list of programs, with its icon.
 - **The keyboard.** Programs made with Flutter keep a hidden text cursor all the time. It no longer counts as a place where text goes, so the on-screen keyboard opens in a text field and not at each tap.
 
-`kernel/src/win32k/host.cpp` describes the two lines this adds to what the engine says, `b` and `r`.
+`source/kernel/src/win32k/host.cpp` describes the two lines this adds to what the engine says, `b` and `r`.
 
 ## What is in here
 
@@ -42,7 +43,9 @@ With the NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or `ZI
 ./build.sh
 ```
 
-It checks the source against `src/SHA256SUMS`, applies `patches/otter.patch`, builds everything and rewrites `built.sha256`.
+It builds the commit in `source` and rewrites `built.sha256`. The Android programs carry a build ID of 20 bytes that depends on the folder they're built in, so those four sums differ when you build elsewhere. Everything else in them is the same. After cloning, `git submodule update --init` fetches the source.
+
+To change the engine, commit to the branch `otter` of the fork and push it, move `source` to that commit, build, and commit all of it here. To take in a newer PocketNT, merge its `main` into `otter` first.
 
 ## License
 

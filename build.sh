@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the engine as Otter ships it, from PocketNT's sources in src/ and the changes in patches/:
+# Builds the engine as Otter ships it, from the fork of PocketNT in source/ (a submodule):
 #   jniLibs/arm64-v8a/lib*.so            the Android programs
 #   assets/flutter_assets/windows/*      the Windows programs that go into C:\Windows
 # Needs the Android NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or ZIG=...).
@@ -12,11 +12,14 @@ export ANDROID_NDK_HOME="${NDK:-$sdk/ndk/28.2.13676358}"
 if [[ -n "${ZIG:-}" ]]; then PATH="$(dirname "$ZIG"):$PATH"; fi
 command -v zig >/dev/null || { echo "Zig is missing; see README.md" >&2; exit 1; }
 
-(cd src && shasum -a 256 -c SHA256SUMS)
-rm -rf build && mkdir build
-tar -xzf src/pocketnt-b53e4227.tar.gz -C build
-tree=$here/build/PocketNT-b53e4227
-patch -d "$tree" -p1 --fuzz=0 < patches/otter.patch
+[[ -f source/scripts/build_kernel.sh ]] || { echo "The source is missing: git submodule update --init" >&2; exit 1; }
+[[ -z "$(git -C source status --porcelain)" ]] || { echo "source/ has changes that aren't committed" >&2; exit 1; }
+
+# A copy of the commit, so that source/ stays as it is.
+rm -rf build
+tree=$here/build/PocketNT
+mkdir -p "$tree"
+git -C source archive HEAD | tar -x -C "$tree"
 "$tree/scripts/build_kernel.sh"
 "$tree/scripts/build_shell.sh"
 "$tree/scripts/build_driver.sh"
