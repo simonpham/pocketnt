@@ -20,6 +20,7 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 - **The program's own title bar.** Dragging it moves the Otter window, and its maximize button maximizes that.
 - **File Explorer** is in the list of programs, with its icon.
 - **The keyboard.** Programs made with Flutter keep a hidden text cursor all the time. It no longer counts as a place where text goes, so the on-screen keyboard opens in a text field and not at each tap.
+- **Games and the mouse.** A game made with SDL hides the pointer with an empty picture. That now counts as hidden, so Otter knows when a game holds the mouse. The engine also tells the size of a window without a frame, so a game's picture fills its Otter window.
 
 `source/kernel/src/win32k/host.cpp` describes the two lines this adds to what the engine says, `b` and `r`.
 
