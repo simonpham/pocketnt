@@ -2,7 +2,8 @@
 # Builds the engine as Otter ships it, from the fork of PocketNT in source/ (a submodule):
 #   jniLibs/arm64-v8a/lib*.so            the Android programs
 #   assets/flutter_assets/windows/*      the Windows programs that go into C:\Windows
-# Needs the Android NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or ZIG=...).
+# Needs the Android NDK, CMake, Ninja, Zig 0.17.0 (`pip install ziglang==0.17.0`, or ZIG=...)
+# and llvm-mingw 20261215 (LLVM_MINGW=<its folder>), for the drivers of 64-bit PC programs.
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD
@@ -10,6 +11,8 @@ sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_NDK_HOME="${NDK:-$sdk/ndk/28.2.13676358}"
 [[ -d "$ANDROID_NDK_HOME" ]] || { echo "Set NDK to the Android NDK" >&2; exit 1; }
 if [[ -n "${ZIG:-}" ]]; then PATH="$(dirname "$ZIG"):$PATH"; fi
+if [[ -n "${LLVM_MINGW:-}" ]]; then PATH="$PATH:$LLVM_MINGW/bin"; fi
+export POCKETNT_REQUIRE_ARM64EC=1
 command -v zig >/dev/null || { echo "Zig is missing; see README.md" >&2; exit 1; }
 
 [[ -f source/scripts/build_kernel.sh ]] || { echo "The source is missing: git submodule update --init" >&2; exit 1; }

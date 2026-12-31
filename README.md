@@ -5,9 +5,9 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 | | |
 | --- | --- |
 | Source | The submodule `source`: branch `otter` of [otter-nt](https://github.com/SoFluffyOS/otter-nt), our fork of PocketNT |
-| Based on | PocketNT [`b53e4227`](https://github.com/everettjf/PocketNT/commit/b53e4227f37fec3a6cdd0336453417b43b8c1ce9) (2026-12-30) |
-| Changes | [Commits of their own](https://github.com/SoFluffyOS/otter-nt/compare/main...otter) on that branch, made in December 2026 |
-| Toolchain | Android NDK 28.2.13676358 for the Android programs, Zig 0.17.0 for the Windows ones |
+| Based on | PocketNT [`a9512cf2`](https://github.com/everettjf/PocketNT/commit/a9512cf2a8440f021212e385c292f47e2fb120af) (2026-12-31) |
+| Changes | [Commits of their own](https://github.com/SoFluffyOS/otter-nt/compare/main...otter) on that branch, made in December 2026 and January 2027 |
+| Toolchain | Android NDK 28.2.13676358 for the Android programs, Zig 0.17.0 for the Windows ones, llvm-mingw 20261215 for the graphics and sound drivers of 64-bit PC programs |
 | ABI | `arm64-v8a`. Windows' files need memory pages of 4 KB |
 
 `built.sha256` lists the builds. No part of Windows is in here: Otter downloads it from Microsoft when the person asks for it.
@@ -16,7 +16,7 @@ Otter's engine for Windows programs, each in an Otter window. It's based on [Poc
 
 - **One title bar.** A window that Otter shows leaves out the title bar Windows draws, since the Otter window has one. The engine tells Otter which windows draw their own, so Otter can leave out its bar there, and which windows have just one size.
 - **Tiny programs.** A program that never said it knows of sharp screens, and lays out its window in pixels, comes out tiny. The engine tells Otter how much larger to show it.
-- **Dialogs in sight.** Windows puts message boxes in the middle of the screen. A dialog that would be outside its program's window goes to the middle of that instead, and a window of fixed size makes room for it.
+- **Sizes.** A window that gets several sizes in a row ends with the last one, and one that is drawn to its edges isn't cut off there. The engine tells Otter how small a program's window can get, so Otter can show it whole. A new scale takes effect while programs run.
 - **The program's own title bar.** Dragging it moves the Otter window, and its maximize button maximizes that.
 - **File Explorer** is in the list of programs, with its icon.
 - **The keyboard.** Programs made with Flutter keep a hidden text cursor all the time. It no longer counts as a place where text goes, so the on-screen keyboard opens in a text field and not at each tap.
@@ -38,7 +38,7 @@ The `lib*.so` files are programs, not libraries. Android only installs files wit
 
 ## Build
 
-With the NDK, CMake, Ninja and Zig 0.17.0 (`pip install ziglang==0.17.0`, or `ZIG=<path>`):
+With the NDK, CMake, Ninja, Zig 0.17.0 (`pip install ziglang==0.17.0`, or `ZIG=<path>`) and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) 20261215 (`LLVM_MINGW=<its folder>`):
 
 ```sh
 ./build.sh
